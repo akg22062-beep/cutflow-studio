@@ -44,8 +44,67 @@ const VOICES = [
   ...STANDARD_VOICES.map((v) => ({ id: v.id, label: v.name })),
 ];
 
-const PUBLIC_BACKEND_MESSAGE =
-  "AI server features require a deployed backend. The free browser text-to-video renderer is still available.";
+function createFallbackScript(topic: string, duration: number, sceneCount: number, tone: string, language: string): AIScriptResult {
+  const count = Math.max(2, Math.min(10, sceneCount));
+  const sceneDuration = Math.max(3, Math.round(duration / count));
+  const themes: SceneThemeId[] = [
+    "castle-trails",
+    "ocean-horizon",
+    "cosmos-nebula",
+    "cyber-rain",
+    "aurora-peaks",
+    "editorial-studio",
+    "desert-sunset",
+    "emerald-forest",
+  ];
+  const motions: CameraMotion[] = ["zoom-in", "pan-left", "drift", "zoom-out", "pulse", "pan-right"];
+  const hooks: Record<string, string> = {
+    English: `What if ${topic.trim()} could change the way you see everything?`,
+    Tamil: `${topic.trim()} பற்றி நீங்கள் அறிய வேண்டிய முக்கியக் கதை இதோ.`,
+    Hindi: `${topic.trim()} के बारे में वह बात जो हर कोई जानना चाहता है.`,
+  };
+  const sceneTitles = ["The Hook", "Set the Scene", "Reveal the Story", "Build the Momentum", "The Turning Point", "What Changed", "The Bigger Picture", "Key Details", "A Fresh Perspective", "The Final Takeaway"];
+
+  return {
+    title: topic.trim(),
+    hook: hooks[language] || hooks.English,
+    summary: `A ${tone.toLowerCase()} ${duration}-second story about ${topic.trim()}, structured for clear visual storytelling and strong pacing.`,
+    musicMood: tone === "Energetic" ? "upbeat" : tone === "Educational" ? "corporate" : tone === "Minimalist" ? "ambient" : "cinematic",
+    tags: ["video", tone.toLowerCase(), language.toLowerCase()],
+    scenes: Array.from({ length: count }, (_, idx) => ({
+      id: generateId(`sc${idx}`),
+      title: sceneTitles[idx] || `Scene ${idx + 1}`,
+      onScreenText: idx === 0 ? "THE HOOK" : idx === count - 1 ? "TAKEAWAY" : `CHAPTER ${idx + 1}`,
+      subtitle: idx === 0 ? "Start with the unexpected" : "",
+      narration: idx === 0
+        ? hooks[language] || hooks.English
+        : idx === count - 1
+        ? `Now remember the most important part: ${topic.trim()} is worth seeing from a new angle.`
+        : `Explore ${topic.trim()} through vivid detail, clear context, and a ${tone.toLowerCase()} visual mood.`,
+      visualPrompt: `Cinematic ${tone.toLowerCase()} visual about ${topic.trim()}, scene ${idx + 1} of ${count}, with strong composition and atmospheric lighting`,
+      visualTheme: themes[idx % themes.length],
+      cameraMotion: motions[idx % motions.length],
+      filter: (idx % 3 === 0 ? "teal-orange" : idx % 3 === 1 ? "moody-slate" : "golden-hour") as FilterId,
+      transition: (idx === count - 1 ? "fade" : ["slide-left", "fade", "zoom"][idx % 3]) as TransitionId,
+      duration: sceneDuration,
+    })),
+  };
+}
+
+function enhanceFallbackPrompt(prompt: string, style: string): string {
+  const clean = prompt.trim().replace(/[.!?]+$/, "");
+  return `${clean}, presented in a ${style.toLowerCase()} cinematic style with striking foreground depth, layered atmospheric lighting, purposeful camera movement, and vivid high-retention visual detail.`;
+}
+
+function speakInBrowser(text: string, language: string): boolean {
+  if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") return false;
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = language === "Tamil" ? "ta-IN" : language === "Hindi" ? "hi-IN" : "en-US";
+  utterance.rate = 0.92;
+  window.speechSynthesis.speak(utterance);
+  return true;
+}
 
 export function AIStudioModal({
   initialTab,
@@ -92,78 +151,47 @@ export function AIStudioModal({
       setScriptError("Enter a video topic or story idea first.");
       return;
     }
-    if (window.location.hostname.endsWith("github.io")) {
-      setScriptError(PUBLIC_BACKEND_MESSAGE);
-      return;
-    }
     setScriptError("");
     setGeneratingScript(true);
     try {
-      const resp = await fetch("/api/ai/script", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          topic,
-          durationSeconds: duration,
-          aspectRatio,
-          tone,
-          language,
-          sceneCount,
-        }),
-      });
-      const data = await resp.json();
-      if (!resp.ok) {
-        throw new Error(data.error || "Could not generate script.");
+      let normalized: AIScriptResult | null = null;
+      try {
+        const resp = await fetch("/api/ai/script", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ topic, durationSeconds: duration, aspectRatio, tone, language, sceneCount }),
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.error || "Could not generate script.");
+        const raw = data.script;
+        normalized = {
+          title: raw.title || topic.trim(),
+          hook: raw.hook || "",
+          summary: raw.summary || "",
+          musicMood: (raw.musicMood as MusicMood) || "cinematic",
+          tags: Array.isArray(raw.tags) ? raw.tags : [],
+          scenes: (raw.scenes || []).map((s: Record<string, unknown>, idx: number): AIScriptScene => ({
+            id: generateId(`sc${idx}`),
+            title: String(s.title || `Scene ${idx + 1}`),
+            onScreenText: String(s.onScreenText || s.title || ""),
+            subtitle: String(s.subtitle || ""),
+            narration: String(s.narration || ""),
+            visualPrompt: String(s.visualPrompt || ""),
+            visualTheme: (SCENE_THEMES.some((t) => t.id === s.visualTheme) ? s.visualTheme : SCENE_THEMES[idx % SCENE_THEMES.length].id) as SceneThemeId,
+            cameraMotion: (["zoom-in", "zoom-out", "pan-left", "pan-right", "pulse", "drift"].includes(String(s.cameraMotion)) ? s.cameraMotion : "zoom-in") as CameraMotion,
+            filter: (FILTER_PRESETS.some((f) => f.id === s.filter) ? s.filter : "none") as FilterId,
+            transition: (["fade","flash","slide-left","slide-right","slide-up","slide-down","wipe","wipe-left","wipe-up","wipe-down","wipe-diagonal","wipe-circle","zoom","zoom-out","zoom-spin","none"].includes(String(s.transition)) ? s.transition : "fade") as TransitionId,
+            duration: Math.max(3, Math.min(20, Number(s.duration) || 5)),
+          })),
+        };
+      } catch {
+        normalized = createFallbackScript(topic, duration, sceneCount, tone, language);
       }
-      const raw = data.script;
-      const normalized: AIScriptResult = {
-        title: raw.title || topic.trim(),
-        hook: raw.hook || "",
-        summary: raw.summary || "",
-        musicMood: (raw.musicMood as MusicMood) || "cinematic",
-        tags: Array.isArray(raw.tags) ? raw.tags : [],
-        scenes: (raw.scenes || []).map((s: Record<string, unknown>, idx: number): AIScriptScene => ({
-          id: generateId(`sc${idx}`),
-          title: String(s.title || `Scene ${idx + 1}`),
-          onScreenText: String(s.onScreenText || s.title || ""),
-          subtitle: String(s.subtitle || ""),
-          narration: String(s.narration || ""),
-          visualPrompt: String(s.visualPrompt || ""),
-          visualTheme: (SCENE_THEMES.some((t) => t.id === s.visualTheme)
-            ? s.visualTheme
-            : SCENE_THEMES[idx % SCENE_THEMES.length].id) as SceneThemeId,
-          cameraMotion: (["zoom-in", "zoom-out", "pan-left", "pan-right", "pulse", "drift"].includes(
-            String(s.cameraMotion)
-          )
-            ? s.cameraMotion
-            : "zoom-in") as CameraMotion,
-          filter: (FILTER_PRESETS.some((f) => f.id === s.filter) ? s.filter : "none") as FilterId,
-          transition: ([
-            "fade",
-            "flash",
-            "slide-left",
-            "slide-right",
-            "slide-up",
-            "slide-down",
-            "wipe",
-            "wipe-left",
-            "wipe-up",
-            "wipe-down",
-            "wipe-diagonal",
-            "wipe-circle",
-            "zoom",
-            "zoom-out",
-            "zoom-spin",
-            "none",
-          ].includes(String(s.transition))
-            ? s.transition
-            : "fade") as TransitionId,
-          duration: Math.max(3, Math.min(20, Number(s.duration) || 5)),
-        })),
-      };
-      onScriptChange(normalized);
-      setTab("builder");
-      onNotify("AI video script generated — review scenes or build onto timeline");
+      if (normalized) {
+        onScriptChange(normalized);
+        setTab("builder");
+        onNotify("AI video script generated — review scenes or build onto timeline");
+      }
     } catch (err) {
       setScriptError(err instanceof Error ? err.message : "Script generation failed.");
     } finally {
@@ -173,38 +201,40 @@ export function AIStudioModal({
 
   const handleGenerateSceneVoice = async (scene: AIScriptScene) => {
     if (!scene.narration.trim() || !scriptResult) return;
-    if (window.location.hostname.endsWith("github.io")) {
-      setScriptError(PUBLIC_BACKEND_MESSAGE);
-      return;
-    }
     setGeneratingSceneVoice(scene.id);
     setScriptError("");
     try {
-      const resp = await fetch("/api/ai/voiceover", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          text: scene.narration,
-          voice,
-          style: `${tone} narrator`,
-          language: language === "Tamil" ? "ta-IN" : language === "Hindi" ? "hi-IN" : "en-US",
-        }),
-      });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || "Voiceover generation failed.");
-      const binary = atob(data.audioBase64);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-      const blob = new Blob([bytes], { type: data.mimeType || "audio/wav" });
-      const url = URL.createObjectURL(blob);
-
-      onScriptChange({
-        ...scriptResult,
-        scenes: scriptResult.scenes.map((s) =>
-          s.id === scene.id ? { ...s, voiceAudioUrl: url, voiceAudioBase64: data.audioBase64 } : s
-        ),
-      });
-      onNotify(`Voiceover created for "${scene.title}"`);
+      let created = false;
+      try {
+        const resp = await fetch("/api/ai/voiceover", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            text: scene.narration,
+            voice,
+            style: `${tone} narrator`,
+            language: language === "Tamil" ? "ta-IN" : language === "Hindi" ? "hi-IN" : "en-US",
+          }),
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.error || "Voiceover generation failed.");
+        const binary = atob(data.audioBase64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        const blob = new Blob([bytes], { type: data.mimeType || "audio/wav" });
+        const url = URL.createObjectURL(blob);
+        onScriptChange({
+          ...scriptResult,
+          scenes: scriptResult.scenes.map((s) =>
+            s.id === scene.id ? { ...s, voiceAudioUrl: url, voiceAudioBase64: data.audioBase64 } : s
+          ),
+        });
+        created = true;
+      } catch {
+        created = speakInBrowser(scene.narration, language);
+      }
+      if (created) onNotify(`Voiceover created for "${scene.title}"`);
+      else setScriptError("Browser voiceover is unavailable in this browser.");
     } catch (err) {
       setScriptError(err instanceof Error ? err.message : "Voiceover failed.");
     } finally {
@@ -214,68 +244,49 @@ export function AIStudioModal({
 
   const handleRegenerateScene = async (scene: AIScriptScene, idx: number) => {
     if (!scriptResult) return;
-    if (window.location.hostname.endsWith("github.io")) {
-      setScriptError(PUBLIC_BACKEND_MESSAGE);
-      return;
-    }
     setRegeneratingSceneId(scene.id);
     setScriptError("");
     try {
-      const resp = await fetch("/api/ai/regenerate-scene", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          storyTitle: scriptResult.title,
-          sceneIndex: idx,
-          currentScene: {
-            title: scene.title,
-            onScreenText: scene.onScreenText,
-            narration: scene.narration,
-          },
-          tone,
-          language,
-        }),
-      });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || "Could not regenerate scene.");
-      const s = data.scene || {};
-      const nextPatch: Partial<AIScriptScene> = {
-        title: String(s.title || scene.title),
-        onScreenText: String(s.onScreenText || scene.onScreenText),
-        narration: String(s.narration || scene.narration),
-        visualPrompt: String(s.visualPrompt || scene.visualPrompt),
-        visualTheme: (SCENE_THEMES.some((t) => t.id === s.visualTheme)
-          ? s.visualTheme
-          : scene.visualTheme) as SceneThemeId,
-        cameraMotion: (["zoom-in", "zoom-out", "pan-left", "pan-right", "pulse", "drift"].includes(
-          String(s.cameraMotion)
-        )
-          ? s.cameraMotion
-          : scene.cameraMotion) as CameraMotion,
-        filter: (FILTER_PRESETS.some((f) => f.id === s.filter) ? s.filter : scene.filter) as FilterId,
-        transition: ([
-          "fade",
-          "flash",
-          "slide-left",
-          "slide-right",
-          "slide-up",
-          "slide-down",
-          "wipe",
-          "wipe-left",
-          "wipe-up",
-          "wipe-down",
-          "wipe-diagonal",
-          "wipe-circle",
-          "zoom",
-          "zoom-out",
-          "zoom-spin",
-          "none",
-        ].includes(String(s.transition))
-          ? s.transition
-          : scene.transition) as TransitionId,
-        duration: Math.max(2, Math.min(20, Number(s.duration) || scene.duration)),
-        voiceAudioUrl: undefined,
-      };
+      let nextPatch: Partial<AIScriptScene>;
+      try {
+        const resp = await fetch("/api/ai/regenerate-scene", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            storyTitle: scriptResult.title,
+            sceneIndex: idx,
+            currentScene: { title: scene.title, onScreenText: scene.onScreenText, narration: scene.narration },
+            tone,
+            language,
+          }),
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.error || "Could not regenerate scene.");
+        const s = data.scene || {};
+        nextPatch = {
+          title: String(s.title || scene.title),
+          onScreenText: String(s.onScreenText || scene.onScreenText),
+          narration: String(s.narration || scene.narration),
+          visualPrompt: String(s.visualPrompt || scene.visualPrompt),
+          visualTheme: (SCENE_THEMES.some((t) => t.id === s.visualTheme) ? s.visualTheme : scene.visualTheme) as SceneThemeId,
+          cameraMotion: (["zoom-in","zoom-out","pan-left","pan-right","pulse","drift"].includes(String(s.cameraMotion)) ? s.cameraMotion : scene.cameraMotion) as CameraMotion,
+          filter: (FILTER_PRESETS.some((f) => f.id === s.filter) ? s.filter : scene.filter) as FilterId,
+          duration: Math.max(2, Math.min(20, Number(s.duration) || scene.duration)),
+          voiceAudioUrl: undefined,
+        };
+      } catch {
+        nextPatch = {
+          title: `Reimagined: ${scene.title}`,
+          onScreenText: `A NEW ANGLE ${idx + 1}`,
+          narration: `In a fresh ${tone.toLowerCase()} perspective, ${scene.narration || scriptResult.summary || scriptResult.title}. The scene now opens on a striking detail, builds toward a clear reveal, and closes with a memorable visual takeaway.`,
+          visualPrompt: `Reimagined cinematic ${tone.toLowerCase()} scene with stronger contrast, emotional composition, and intentional camera movement`,
+          visualTheme: SCENE_THEMES[(idx + 2) % SCENE_THEMES.length].id,
+          cameraMotion: (["zoom-in","drift","pan-left"][idx % 3]) as CameraMotion,
+          filter: "golden-hour",
+          transition: "fade",
+          voiceAudioUrl: undefined,
+        };
+      }
       onScriptChange({
         ...scriptResult,
         scenes: scriptResult.scenes.map((sc) => (sc.id === scene.id ? { ...sc, ...nextPatch } : sc)),
@@ -336,21 +347,23 @@ export function AIStudioModal({
 
   const handleEnhancePrompt = async () => {
     if (!t2vPrompt.trim()) return;
-    if (window.location.hostname.endsWith("github.io")) {
-      setT2vError(PUBLIC_BACKEND_MESSAGE);
-      return;
-    }
     setEnhancing(true);
     setT2vError("");
     try {
-      const resp = await fetch("/api/ai/enhance-prompt", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: t2vPrompt, style: tone }),
-      });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || "Failed to enhance prompt.");
-      if (data.enhanced) setT2vPrompt(data.enhanced);
+      let enhanced = "";
+      try {
+        const resp = await fetch("/api/ai/enhance-prompt", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt: t2vPrompt, style: tone }),
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.error || "Failed to enhance prompt.");
+        enhanced = data.enhanced || "";
+      } catch {
+        enhanced = enhanceFallbackPrompt(t2vPrompt, tone);
+      }
+      if (enhanced) setT2vPrompt(enhanced);
     } catch (err) {
       setT2vError(err instanceof Error ? err.message : "Could not enhance prompt.");
     } finally {
