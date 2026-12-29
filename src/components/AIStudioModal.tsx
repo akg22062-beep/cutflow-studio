@@ -45,7 +45,7 @@ const VOICES = [
 ];
 
 function createFallbackScript(topic: string, duration: number, sceneCount: number, tone: string, language: string): AIScriptResult {
-  const count = Math.max(2, Math.min(10, sceneCount));
+  const count = Math.max(2, Math.min(40, sceneCount));
   const sceneDuration = Math.max(3, Math.round(duration / count));
   const themes: SceneThemeId[] = [
     "castle-trails",
