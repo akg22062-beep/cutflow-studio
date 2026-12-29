@@ -44,6 +44,9 @@ const VOICES = [
   ...STANDARD_VOICES.map((v) => ({ id: v.id, label: v.name })),
 ];
 
+const PUBLIC_BACKEND_MESSAGE =
+  "AI server features require a deployed backend. The free browser text-to-video renderer is still available.";
+
 export function AIStudioModal({
   initialTab,
   scriptResult,
@@ -87,6 +90,10 @@ export function AIStudioModal({
   const handleGenerateScript = async () => {
     if (!topic.trim()) {
       setScriptError("Enter a video topic or story idea first.");
+      return;
+    }
+    if (window.location.hostname.endsWith("github.io")) {
+      setScriptError(PUBLIC_BACKEND_MESSAGE);
       return;
     }
     setScriptError("");
@@ -166,6 +173,10 @@ export function AIStudioModal({
 
   const handleGenerateSceneVoice = async (scene: AIScriptScene) => {
     if (!scene.narration.trim() || !scriptResult) return;
+    if (window.location.hostname.endsWith("github.io")) {
+      setScriptError(PUBLIC_BACKEND_MESSAGE);
+      return;
+    }
     setGeneratingSceneVoice(scene.id);
     setScriptError("");
     try {
@@ -203,6 +214,10 @@ export function AIStudioModal({
 
   const handleRegenerateScene = async (scene: AIScriptScene, idx: number) => {
     if (!scriptResult) return;
+    if (window.location.hostname.endsWith("github.io")) {
+      setScriptError(PUBLIC_BACKEND_MESSAGE);
+      return;
+    }
     setRegeneratingSceneId(scene.id);
     setScriptError("");
     try {
@@ -321,6 +336,10 @@ export function AIStudioModal({
 
   const handleEnhancePrompt = async () => {
     if (!t2vPrompt.trim()) return;
+    if (window.location.hostname.endsWith("github.io")) {
+      setT2vError(PUBLIC_BACKEND_MESSAGE);
+      return;
+    }
     setEnhancing(true);
     setT2vError("");
     try {
