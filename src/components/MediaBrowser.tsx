@@ -235,7 +235,7 @@ export function MediaBrowser({
                 className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#232830] hover:bg-[#2c333e] text-[12px] text-[#e6eaee] whitespace-nowrap cursor-pointer"
               >
                 <HardDriveUpload className="w-3.5 h-3.5 text-[#2dd4bf]" />
-                Import
+                Import Movie / Video
               </button>
               <button
                 onClick={() => onOpenRecorder("screen")}
@@ -280,7 +280,7 @@ export function MediaBrowser({
                   className="aspect-video rounded-md border border-dashed border-[#343b46] hover:border-[#14b8a6] bg-[#14171b] hover:bg-[#171e22] flex flex-col items-center justify-center gap-1.5 text-[#9ca6b3] hover:text-[#2dd4bf] transition-colors cursor-pointer"
                 >
                   <Plus className="w-6 h-6" />
-                  <span className="text-[11px] font-medium">Import Media</span>
+                  <span className="text-[11px] font-medium">Import Movie / Long Video</span>
                 </button>
 
                 {filteredAssets.map((asset) => {

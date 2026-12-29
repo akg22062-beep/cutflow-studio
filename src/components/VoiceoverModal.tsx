@@ -23,6 +23,9 @@ export function VoiceoverModal({ onClose, onAddAudioAsset, onNotify }: Voiceover
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<{ url: string; blob: Blob; duration: number; name: string } | null>(null);
+  const [dubbingMode, setDubbingMode] = useState(false);
+  const [dubbingPace, setDubbingPace] = useState(0.92);
+  const [previewing, setPreviewing] = useState(false);
 
   const visibleVoices = useMemo(() => {
     const source = voiceTab === "tamil" ? TAMIL_VOICES : STANDARD_VOICES;
@@ -74,6 +77,73 @@ export function VoiceoverModal({ onClose, onAddAudioAsset, onNotify }: Voiceover
     setError("");
   };
 
+  const splitForLongDub = (source: string): string[] => {
+    const sentences = source.match(/[^.!?\n]+[.!?\n]*|[^.!?\n]+$/g) || [source];
+    const chunks: string[] = [];
+    let current = "";
+    sentences.forEach((sentence) => {
+      const next = `${current}${sentence}`.trim();
+      if (next.length > 260 && current) {
+        chunks.push(current.trim());
+        current = sentence.trim();
+      } else {
+        current = next;
+      }
+    });
+    if (current.trim()) chunks.push(current.trim());
+    return chunks;
+  };
+
+  const estimatedSeconds = Math.max(
+    1,
+    Math.round((text.trim().split(/\s+/).filter(Boolean).length / (dubbingPace * 2.2)) * 60)
+  );
+
+  const stopBrowserPreview = () => {
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    setPreviewing(false);
+  };
+
+  const startBrowserPreview = () => {
+    if (!text.trim()) {
+      setError("Enter Tamil dubbing script first.");
+      return;
+    }
+    if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") {
+      setError("Browser speech preview is not supported here.");
+      return;
+    }
+    stopBrowserPreview();
+    const chunks = splitForLongDub(text);
+    const voices = window.speechSynthesis.getVoices();
+    const tamilVoice =
+      voices.find((v) => v.lang.toLowerCase().startsWith("ta")) ||
+      voices.find((v) => v.lang.toLowerCase().startsWith("en"));
+    let index = 0;
+    setPreviewing(true);
+    const speakNext = () => {
+      if (index >= chunks.length) {
+        setPreviewing(false);
+        onNotify("Tamil dubbing preview completed");
+        return;
+      }
+      const utterance = new SpeechSynthesisUtterance(chunks[index]);
+      utterance.lang = "ta-IN";
+      utterance.rate = dubbingPace;
+      if (tamilVoice) utterance.voice = tamilVoice;
+      utterance.onend = () => {
+        index += 1;
+        speakNext();
+      };
+      utterance.onerror = () => {
+        setPreviewing(false);
+        setError("Browser speech preview stopped unexpectedly.");
+      };
+      window.speechSynthesis.speak(utterance);
+    };
+    speakNext();
+  };
+
   const handleGenerate = async () => {
     if (!text.trim()) {
       setError(
@@ -81,6 +151,14 @@ export function VoiceoverModal({ onClose, onAddAudioAsset, onNotify }: Voiceover
           ? "Enter Tamil narration script or click Sample Script."
           : "Enter narration text first."
       );
+      return;
+    }
+    if (text.length > 100000) {
+      setError("For reliable dubbing, split very long scripts into 100,000-character sections.");
+      return;
+    }
+    if (window.location.hostname.endsWith("github.io")) {
+      startBrowserPreview();
       return;
     }
     setLoading(true);
@@ -195,6 +273,7 @@ export function VoiceoverModal({ onClose, onAddAudioAsset, onNotify }: Voiceover
               rows={3}
               value={text}
               onChange={(e) => setText(e.target.value)}
+              maxLength={100000}
               placeholder={
                 voiceTab === "tamil"
                   ? "தமிழில் உரை எழுதுங்கள் அல்லது ஒட்டவும் (Type or paste Tamil script)..."
@@ -202,6 +281,40 @@ export function VoiceoverModal({ onClose, onAddAudioAsset, onNotify }: Voiceover
               }
               className="w-full bg-[#121518] border border-[#2d343f] focus:border-[#14b8a6] rounded px-3 py-2 text-[12px] text-white outline-none resize-none"
             />
+            <div className="flex items-center justify-between text-[10px] text-[#7d8794]">
+              <span>{text.length.toLocaleString()} / 100,000 characters</span>
+              {dubbingMode && <span>Estimated dubbing: {(estimatedSeconds / 60).toFixed(1)} min · {splitForLongDub(text).length} sections</span>}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr] gap-2 p-2 rounded border border-[#29313b] bg-[#121518]">
+            <button
+              type="button"
+              onClick={() => {
+                setDubbingMode((current) => !current);
+                if (voiceTab !== "tamil") handleSelectTab("tamil");
+              }}
+              className={`px-3 py-2 rounded border text-[11px] font-semibold cursor-pointer ${
+                dubbingMode
+                  ? "bg-[#14b8a6]/15 border-[#14b8a6] text-[#2dd4bf]"
+                  : "border-[#303944] text-[#bdc6d1] hover:border-[#14b8a6]/60"
+              }`}
+            >
+              Tamil Movie Dubbing
+            </button>
+            <label className="flex items-center gap-2 px-2 text-[10px] text-[#9ca6b3]">
+              Pace
+              <input
+                type="range"
+                min="0.68"
+                max="1.20"
+                step="0.02"
+                value={dubbingPace}
+                onChange={(e) => setDubbingPace(Number(e.target.value))}
+                className="flex-1 accent-[#14b8a6]"
+              />
+              <span className="font-mono text-[#2dd4bf]">{dubbingPace.toFixed(2)}x</span>
+            </label>
           </div>
 
           {/* Voice Library Tabs + Gender Filter */}
@@ -350,6 +463,16 @@ export function VoiceoverModal({ onClose, onAddAudioAsset, onNotify }: Voiceover
                 </button>
               </div>
             </div>
+          )}
+
+          {dubbingMode && (
+            <button
+              type="button"
+              onClick={previewing ? stopBrowserPreview : startBrowserPreview}
+              className="w-full py-2 rounded border border-[#14b8a6]/50 text-[#2dd4bf] hover:bg-[#14b8a6]/10 text-[12px] font-semibold cursor-pointer"
+            >
+              {previewing ? "Stop Tamil Dubbing Preview" : "Preview Tamil Dubbing"}
+            </button>
           )}
 
           <button

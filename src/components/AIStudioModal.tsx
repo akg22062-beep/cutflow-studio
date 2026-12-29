@@ -543,7 +543,7 @@ export function AIStudioModal({
                   rows={3}
                   value={topic}
                   onChange={(e) => setTopic(e.target.value)}
-                  placeholder="Example: A cinematic 30-second video about hidden ancient bridges illuminated at night, or 5 tips for growing a YouTube channel in 2026..."
+                  placeholder="Example: A 30-minute Tamil dubbed movie story, a long documentary, or 5 tips for growing a YouTube channel..."
                   className="w-full bg-[#121518] border border-[#2d343f] focus:border-[#14b8a6] rounded-md px-3 py-2.5 text-[13px] text-white placeholder:text-[#66707d] outline-none resize-none"
                 />
               </div>
@@ -560,6 +560,11 @@ export function AIStudioModal({
                     <option value={30}>30 seconds</option>
                     <option value={60}>60 seconds</option>
                     <option value={90}>90 seconds</option>
+                    <option value={180}>3 minutes</option>
+                    <option value={300}>5 minutes</option>
+                    <option value={600}>10 minutes</option>
+                    <option value={1800}>30 minutes</option>
+                    <option value={3600}>60 minutes</option>
                   </select>
                 </label>
                 <label className="space-y-1">
@@ -569,7 +574,7 @@ export function AIStudioModal({
                     onChange={(e) => setSceneCount(Number(e.target.value))}
                     className="w-full bg-[#121518] border border-[#2d343f] rounded px-2.5 py-1.5 text-[12px] text-white outline-none"
                   >
-                    {[3, 4, 5, 6, 8].map((n) => (
+                    {[3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 30, 40].map((n) => (
                       <option key={n} value={n}>{n} scenes</option>
                     ))}
                   </select>
@@ -632,6 +637,7 @@ export function AIStudioModal({
                     "Ancient bridge glowing with neon lights",
                     "Morning coffee cinematic brand promo",
                     "3 facts about deep ocean trenches",
+                    "ஒரு தமிழ் சினிமா கதை — பாகம் 1",
                   ].map((idea) => (
                     <button
                       key={idea}
@@ -956,6 +962,8 @@ export function AIStudioModal({
                         <option value={6}>6s</option>
                         <option value={8}>8s</option>
                         <option value={10}>10s</option>
+                        <option value={15}>15s</option>
+                        <option value={30}>30s</option>
                       </select>
                     </div>
                   </label>
