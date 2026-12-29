@@ -287,7 +287,7 @@ export function VoiceoverModal({ onClose, onAddAudioAsset, onNotify }: Voiceover
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr] gap-2 p-2 rounded border border-[#29313b] bg-[#121518]">
+          <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_1fr] gap-2 p-2 rounded border border-[#29313b] bg-[#121518]">
             <button
               type="button"
               onClick={() => {
@@ -315,6 +315,15 @@ export function VoiceoverModal({ onClose, onAddAudioAsset, onNotify }: Voiceover
               />
               <span className="font-mono text-[#2dd4bf]">{dubbingPace.toFixed(2)}x</span>
             </label>
+            {dubbingMode && (
+              <button
+                type="button"
+                onClick={previewing ? stopBrowserPreview : startBrowserPreview}
+                className="px-2 py-1.5 rounded border border-[#14b8a6]/50 text-[#2dd4bf] hover:bg-[#14b8a6]/10 text-[10px] font-semibold cursor-pointer"
+              >
+                {previewing ? "Stop Preview" : "Preview Tamil"}
+              </button>
+            )}
           </div>
 
           {/* Voice Library Tabs + Gender Filter */}
