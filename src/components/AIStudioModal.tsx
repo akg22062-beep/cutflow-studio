@@ -106,6 +106,10 @@ function speakInBrowser(text: string, language: string): boolean {
   return true;
 }
 
+function isPublicStaticHost(): boolean {
+  return window.location.hostname.endsWith("github.io");
+}
+
 export function AIStudioModal({
   initialTab,
   scriptResult,
@@ -154,6 +158,13 @@ export function AIStudioModal({
     setScriptError("");
     setGeneratingScript(true);
     try {
+      if (isPublicStaticHost()) {
+        const fallback = createFallbackScript(topic, duration, sceneCount, tone, language);
+        onScriptChange(fallback);
+        setTab("builder");
+        onNotify("Browser AI script generated — review scenes or build onto timeline");
+        return;
+      }
       let normalized: AIScriptResult | null = null;
       try {
         const resp = await fetch("/api/ai/script", {
@@ -204,6 +215,14 @@ export function AIStudioModal({
     setGeneratingSceneVoice(scene.id);
     setScriptError("");
     try {
+      if (isPublicStaticHost()) {
+        if (speakInBrowser(scene.narration, language)) {
+          onNotify(`Browser voiceover started for "${scene.title}"`);
+        } else {
+          setScriptError("Browser voiceover is unavailable in this browser.");
+        }
+        return;
+      }
       let created = false;
       try {
         const resp = await fetch("/api/ai/voiceover", {
@@ -247,6 +266,25 @@ export function AIStudioModal({
     setRegeneratingSceneId(scene.id);
     setScriptError("");
     try {
+      if (isPublicStaticHost()) {
+        const fallbackPatch: Partial<AIScriptScene> = {
+          title: `Reimagined: ${scene.title}`,
+          onScreenText: `A NEW ANGLE ${idx + 1}`,
+          narration: `In a fresh ${tone.toLowerCase()} perspective, ${scene.narration || scriptResult.summary || scriptResult.title}. The scene now opens on a striking detail, builds toward a clear reveal, and closes with a memorable visual takeaway.`,
+          visualPrompt: `Reimagined cinematic ${tone.toLowerCase()} scene with stronger contrast, emotional composition, and intentional camera movement`,
+          visualTheme: SCENE_THEMES[(idx + 2) % SCENE_THEMES.length].id,
+          cameraMotion: (["zoom-in","drift","pan-left"][idx % 3]) as CameraMotion,
+          filter: "golden-hour",
+          transition: "fade",
+          voiceAudioUrl: undefined,
+        };
+        onScriptChange({
+          ...scriptResult,
+          scenes: scriptResult.scenes.map((sc) => (sc.id === scene.id ? { ...sc, ...fallbackPatch } : sc)),
+        });
+        onNotify(`Regenerated Scene ${idx + 1} with browser AI`);
+        return;
+      }
       let nextPatch: Partial<AIScriptScene>;
       try {
         const resp = await fetch("/api/ai/regenerate-scene", {
@@ -350,6 +388,10 @@ export function AIStudioModal({
     setEnhancing(true);
     setT2vError("");
     try {
+      if (isPublicStaticHost()) {
+        setT2vPrompt(enhanceFallbackPrompt(t2vPrompt, tone));
+        return;
+      }
       let enhanced = "";
       try {
         const resp = await fetch("/api/ai/enhance-prompt", {
