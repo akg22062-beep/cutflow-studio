@@ -1,0 +1,6 @@
+{
+  "name": "CutFlow Studio",
+  "description": "Free AI video script writer, text-to-video scene creator, AI voiceover studio, and multi-track timeline video editor with real browser video export.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
